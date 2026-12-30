@@ -1,0 +1,28 @@
+# Built artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+build/
+app/build/
+.gradle/
+dist/
+
+# Keystores & secrets
+*.jks
+*.keystore
+keystore.properties
+local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Personal sample spreadsheet (keep local only if repo is public)
+# Areca2025.xlsx

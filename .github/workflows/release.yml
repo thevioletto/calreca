@@ -1,0 +1,139 @@
+name: Release on Version Change
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "version.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version.json
+        id: ver
+        run: |
+          VERSION=$(jq -r '.versionName' version.json)
+          CODE=$(jq -r '.versionCode' version.json)
+          if [ -z "$VERSION" ] || [ "$VERSION" = "null" ]; then
+            echo "Invalid versionName in version.json" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Release target: v$VERSION (code $CODE)"
+
+      - name: Check if tag already exists
+        id: tag_check
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag $TAG already exists — skipping release."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 21
+        if: steps.tag_check.outputs.exists == 'false'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        if: steps.tag_check.outputs.exists == 'false'
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 37.2 SDK platform
+        if: steps.tag_check.outputs.exists == 'false'
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        if: steps.tag_check.outputs.exists == 'false'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+
+      - name: Decode release keystore
+        if: steps.tag_check.outputs.exists == 'false'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Missing KEYSTORE_BASE64 secret" >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | tr -d '\n\r' | base64 --decode > "$GITHUB_WORKSPACE/app/calreca-release.jks"
+
+      - name: Run unit tests
+        if: steps.tag_check.outputs.exists == 'false'
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Build signed Release APK & AAB
+        if: steps.tag_check.outputs.exists == 'false'
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/app/calreca-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease bundleRelease --no-daemon
+
+      - name: Upload R8 mapping artifact
+        if: always() && steps.tag_check.outputs.exists == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapping-v${{ steps.ver.outputs.version }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+
+      - name: Prepare release artifacts
+        if: steps.tag_check.outputs.exists == 'false'
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/calreca-v${VERSION}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "dist/calreca-v${VERSION}.aab"
+
+      - name: Extract release notes from CHANGELOG.md
+        if: steps.tag_check.outputs.exists == 'false'
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+          if [ ! -s release_notes.md ]; then
+            echo "Release v${VERSION}" > release_notes.md
+          fi
+
+      - name: Create and push git tag + GitHub Release
+        if: steps.tag_check.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Calreca ${{ steps.ver.outputs.tag }}
+          body_path: release_notes.md
+          target_commitish: main
+          files: |
+            dist/*.apk
+            dist/*.aab
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f "$GITHUB_WORKSPACE/app/calreca-release.jks"

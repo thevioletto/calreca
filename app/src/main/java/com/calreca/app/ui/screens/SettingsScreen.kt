@@ -1,0 +1,652 @@
+package com.calreca.app.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.calreca.app.R
+import com.calreca.app.domain.calculator.ArecaCalculator
+import com.calreca.app.domain.calculator.YearCalculation
+import com.calreca.app.domain.model.AppPreferences
+import com.calreca.app.domain.model.HarvestYear
+import com.calreca.app.domain.model.TextScaleOption
+import com.calreca.app.domain.model.ThemeModeOption
+import com.calreca.app.domain.model.YearSettings
+import com.calreca.app.ui.components.ExpressiveConnectedToggleGroup
+import com.calreca.app.ui.components.expressiveSegmentShape
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private sealed interface RecalcDialogState {
+    data class Confirm(
+        val message: String,
+        val beforeTotal: Double,
+        val afterTotal: Double,
+        val applyChange: () -> Unit
+    ) : RecalcDialogState
+
+    data object Calculating : RecalcDialogState
+    data class Result(val beforeTotal: Double, val afterTotal: Double) : RecalcDialogState
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SettingsScreen(
+    year: HarvestYear,
+    calculation: YearCalculation,
+    preferences: AppPreferences,
+    onOpenYears: () -> Unit,
+    onUpdateYearSettings: ((YearSettings) -> YearSettings) -> Unit,
+    onSetTextScale: (TextScaleOption) -> Unit,
+    onSetThemeMode: (ThemeModeOption) -> Unit,
+    onSetUseDynamicColor: (Boolean) -> Unit,
+    onSetHapticFeedback: (Boolean) -> Unit,
+    onSetUseBuiltInKeypad: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s = year.settings
+    var fullTareText by remember(year.id) { mutableStateOf(ArecaCalculator.formatInputWeight(s.fullBagTareKg)) }
+    var halfTareText by remember(year.id) { mutableStateOf(ArecaCalculator.formatInputWeight(s.halfBagTareKg)) }
+    var rateText by remember(year.id) { mutableStateOf(ArecaCalculator.formatInputWeight(s.ratePerQuintal)) }
+    var recalcDialog by remember { mutableStateOf<RecalcDialogState?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val setBlur = com.calreca.app.ui.components.LocalSetBackdropBlur.current
+    androidx.compose.runtime.DisposableEffect(recalcDialog) {
+        val open = recalcDialog != null
+        setBlur(open)
+        onDispose { if (open) setBlur(false) }
+    }
+
+    fun requestRecalc(message: String, newSettings: YearSettings, onApplied: () -> Unit = {}) {
+        val before = calculation.grandFinalPrice
+        val preview = ArecaCalculator.calculateYear(year.copy(settings = newSettings)).grandFinalPrice
+        recalcDialog = RecalcDialogState.Confirm(
+            message = message,
+            beforeTotal = before,
+            afterTotal = preview,
+            applyChange = {
+                onUpdateYearSettings { newSettings }
+                onApplied()
+            }
+        )
+    }
+
+    LaunchedEffect(s.fullBagTareKg) {
+        if (fullTareText.toDoubleOrNull() != s.fullBagTareKg) {
+            fullTareText = ArecaCalculator.formatInputWeight(s.fullBagTareKg)
+        }
+    }
+    LaunchedEffect(s.halfBagTareKg) {
+        if (halfTareText.toDoubleOrNull() != s.halfBagTareKg) {
+            halfTareText = ArecaCalculator.formatInputWeight(s.halfBagTareKg)
+        }
+    }
+    LaunchedEffect(s.ratePerQuintal) {
+        if (rateText.toDoubleOrNull() != s.ratePerQuintal) {
+            rateText = ArecaCalculator.formatInputWeight(s.ratePerQuintal)
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        // Active year selector card
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable(onClick = onOpenYears),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_calendar_month_rounded_filled),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = year.displayTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "Changes apply only to this year",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Switch",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+
+        // Segmented Group 1: Year Rules (5 items — no kg per quintal!)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupLabel("Year Rules (${year.year})")
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    // Full bag empty weight
+                    val pendingFullKg = fullTareText.toDoubleOrNull()
+                    val fullDirty = pendingFullKg != null && kotlin.math.abs(pendingFullKg - s.fullBagTareKg) > 0.001
+                    SegmentCard(shape = expressiveSegmentShape(0, 5)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Full bag empty weight (≥ 50 kg)",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = fullTareText,
+                                    onValueChange = { v ->
+                                        if (v.isEmpty() || v.matches(Regex("^\\d{0,2}(\\.\\d{0,2})?$"))) {
+                                            fullTareText = v
+                                        }
+                                    },
+                                    suffix = { Text(" kg") },
+                                    textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.End),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                if (fullDirty) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val nextKg = pendingFullKg ?: return@FilledTonalButton
+                                            requestRecalc(
+                                                message = "This will change full bag empty weight to ${ArecaCalculator.formatWeight(nextKg, true)} kg and recalculate every day in ${year.displayTitle}.",
+                                                newSettings = s.copy(fullBagTareKg = nextKg),
+                                                onApplied = { fullTareText = ArecaCalculator.formatInputWeight(nextKg) }
+                                            )
+                                        },
+                                        shapes = ButtonDefaults.shapes()
+                                    ) {
+                                        Text("Apply")
+                                    }
+                                }
+                            }
+                            ExpressiveConnectedToggleGroup(
+                                options = listOf(1.0, 1.5, 2.0, 2.5, 3.0),
+                                selected = s.fullBagTareKg,
+                                label = { ArecaCalculator.formatWeight(it, true) },
+                                onSelect = { kg ->
+                                    requestRecalc(
+                                        message = "This will change full bag empty weight to ${ArecaCalculator.formatWeight(kg, true)} kg and recalculate every day in ${year.displayTitle}.",
+                                        newSettings = s.copy(fullBagTareKg = kg),
+                                        onApplied = { fullTareText = ArecaCalculator.formatInputWeight(kg) }
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    // Half bag empty weight
+                    val pendingHalfKg = halfTareText.toDoubleOrNull()
+                    val halfDirty = pendingHalfKg != null && kotlin.math.abs(pendingHalfKg - s.halfBagTareKg) > 0.001
+                    SegmentCard(shape = expressiveSegmentShape(1, 5)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Half bag empty weight (< 50 kg)",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = halfTareText,
+                                    onValueChange = { v ->
+                                        if (v.isEmpty() || v.matches(Regex("^\\d{0,2}(\\.\\d{0,2})?$"))) {
+                                            halfTareText = v
+                                        }
+                                    },
+                                    suffix = { Text(" kg") },
+                                    textStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.End),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                if (halfDirty) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val nextKg = pendingHalfKg ?: return@FilledTonalButton
+                                            requestRecalc(
+                                                message = "This will change half bag empty weight to ${ArecaCalculator.formatWeight(nextKg, true)} kg and recalculate every day in ${year.displayTitle}.",
+                                                newSettings = s.copy(halfBagTareKg = nextKg),
+                                                onApplied = { halfTareText = ArecaCalculator.formatInputWeight(nextKg) }
+                                            )
+                                        },
+                                        shapes = ButtonDefaults.shapes()
+                                    ) {
+                                        Text("Apply")
+                                    }
+                                }
+                            }
+                            ExpressiveConnectedToggleGroup(
+                                options = listOf(0.5, 1.0, 1.5, 2.0),
+                                selected = s.halfBagTareKg,
+                                label = { "${ArecaCalculator.formatWeight(it, true)} kg" },
+                                onSelect = { kg ->
+                                    requestRecalc(
+                                        message = "This will change half bag empty weight to ${ArecaCalculator.formatWeight(kg, true)} kg and recalculate every day in ${year.displayTitle}.",
+                                        newSettings = s.copy(halfBagTareKg = kg),
+                                        onApplied = { halfTareText = ArecaCalculator.formatInputWeight(kg) }
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    // Rate per quintal
+                    SegmentCard(shape = expressiveSegmentShape(2, 5)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Rate per quintal", style = MaterialTheme.typography.titleSmall)
+                            OutlinedTextField(
+                                value = rateText,
+                                onValueChange = { v ->
+                                    if (v.isEmpty() || v.matches(Regex("^\\d{0,7}(\\.\\d{0,2})?$"))) {
+                                        rateText = v
+                                        v.toDoubleOrNull()?.let { rate ->
+                                            onUpdateYearSettings { it.copy(ratePerQuintal = rate) }
+                                        }
+                                    }
+                                },
+                                prefix = { Text("₹ ") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                        }
+                    }
+
+                    // Subtract empty bag weight on half bags
+                    SegmentCard(
+                        shape = expressiveSegmentShape(3, 5),
+                        onClick = {
+                            val target = !s.deductHalfBagTare
+                            val action = if (target) "subtract" else "stop subtracting"
+                            requestRecalc(
+                                message = "This will $action empty bag weight from half bags and recalculate every day in ${year.displayTitle}.",
+                                newSettings = s.copy(deductHalfBagTare = target)
+                            )
+                        }
+                    ) {
+                        val halfTare = ArecaCalculator.formatWeight(s.halfBagTareKg, true)
+                        ToggleRowContent(
+                            title = "Subtract half bag empty weight",
+                            subtitle = "Removes $halfTare kg from each half bag before pricing",
+                            checked = s.deductHalfBagTare,
+                            onCheckedChange = { target ->
+                                val action = if (target) "subtract" else "stop subtracting"
+                                requestRecalc(
+                                    message = "This will $action empty bag weight from half bags and recalculate every day in ${year.displayTitle}.",
+                                    newSettings = s.copy(deductHalfBagTare = target)
+                                )
+                            }
+                        )
+                    }
+
+                    // Round to whole rupee
+                    SegmentCard(
+                        shape = expressiveSegmentShape(4, 5),
+                        onClick = { onUpdateYearSettings { it.copy(roundToWholeRupee = !it.roundToWholeRupee) } }
+                    ) {
+                        ToggleRowContent(
+                            title = "Round to whole rupee",
+                            subtitle = "Hide paise for simpler totals",
+                            checked = s.roundToWholeRupee,
+                            onCheckedChange = { checked ->
+                                onUpdateYearSettings { it.copy(roundToWholeRupee = checked) }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Segmented Group 2: Display & Comfort
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupLabel("Display & Comfort")
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SegmentCard(shape = expressiveSegmentShape(0, 5)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Text size", style = MaterialTheme.typography.titleSmall)
+                            ExpressiveConnectedToggleGroup(
+                                options = TextScaleOption.entries.toList(),
+                                selected = preferences.textScale,
+                                label = {
+                                    when (it) {
+                                        TextScaleOption.NORMAL -> "Normal"
+                                        TextScaleOption.LARGE -> "Large"
+                                        TextScaleOption.EXTRA_LARGE -> "X-Large"
+                                    }
+                                },
+                                onSelect = onSetTextScale
+                            )
+                        }
+                    }
+
+                    SegmentCard(shape = expressiveSegmentShape(1, 5)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Theme", style = MaterialTheme.typography.titleSmall)
+                            ExpressiveConnectedToggleGroup(
+                                options = ThemeModeOption.entries.toList(),
+                                selected = preferences.themeMode,
+                                label = { it.label },
+                                onSelect = onSetThemeMode
+                            )
+                        }
+                    }
+
+                    SegmentCard(
+                        shape = expressiveSegmentShape(2, 5),
+                        onClick = { onSetUseDynamicColor(!preferences.useDynamicColor) }
+                    ) {
+                        ToggleRowContent(
+                            title = "Wallpaper colors",
+                            subtitle = "Material You dynamic palette",
+                            checked = preferences.useDynamicColor,
+                            onCheckedChange = onSetUseDynamicColor
+                        )
+                    }
+
+                    SegmentCard(
+                        shape = expressiveSegmentShape(3, 5),
+                        onClick = { onSetUseBuiltInKeypad(!preferences.useBuiltInKeypad) }
+                    ) {
+                        ToggleRowContent(
+                            title = "Built-in number pad",
+                            subtitle = "Larger keys for weighing",
+                            checked = preferences.useBuiltInKeypad,
+                            onCheckedChange = onSetUseBuiltInKeypad
+                        )
+                    }
+
+                    SegmentCard(
+                        shape = expressiveSegmentShape(4, 5),
+                        onClick = { onSetHapticFeedback(!preferences.hapticFeedback) }
+                    ) {
+                        ToggleRowContent(
+                            title = "Touch vibration",
+                            subtitle = "Subtle feedback on taps",
+                            checked = preferences.hapticFeedback,
+                            onCheckedChange = onSetHapticFeedback
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    recalcDialog?.let { dialog ->
+        val whole = s.roundToWholeRupee
+        when (dialog) {
+            is RecalcDialogState.Confirm -> AlertDialog(
+                onDismissRequest = { recalcDialog = null },
+                title = { Text("Recalculate all totals?") },
+                text = { Text(dialog.message) },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            recalcDialog = RecalcDialogState.Calculating
+                            scope.launch {
+                                delay(650)
+                                dialog.applyChange()
+                                recalcDialog = RecalcDialogState.Result(dialog.beforeTotal, dialog.afterTotal)
+                            }
+                        },
+                        shapes = ButtonDefaults.shapes()
+                    ) {
+                        Text("Recalculate")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { recalcDialog = null }) { Text("Cancel") }
+                }
+            )
+
+            RecalcDialogState.Calculating -> AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Recalculating…") },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        ContainedLoadingIndicator()
+                        Text(
+                            text = "Updating all days in ${year.displayTitle}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {}
+            )
+
+            is RecalcDialogState.Result -> {
+                val diff = dialog.afterTotal - dialog.beforeTotal
+                val diffPrefix = if (diff >= 0) "+" else "-"
+                val diffText = "$diffPrefix${ArecaCalculator.formatRupees(kotlin.math.abs(diff), whole)}"
+                AlertDialog(
+                    onDismissRequest = { recalcDialog = null },
+                    title = { Text("Totals updated") },
+                    text = {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Before",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = ArecaCalculator.formatRupees(dialog.beforeTotal, whole),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Text(
+                                text = "↓",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "After",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = ArecaCalculator.formatRupees(dialog.afterTotal, whole),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            Surface(
+                                color = if (diff < 0) {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "Change: $diffText",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (diff < 0) {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { recalcDialog = null },
+                            shapes = ButtonDefaults.shapes()
+                        ) {
+                            Text("Done")
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+}
+
+@Composable
+private fun SegmentCard(
+    shape: Shape,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it },
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = shape
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ToggleRowContent(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

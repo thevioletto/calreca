@@ -22,15 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,12 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.calreca.app.R
 import com.calreca.app.domain.calculator.ArecaCalculator
 import com.calreca.app.domain.model.HarvestYear
-import com.calreca.app.ui.components.SectionHeader
 
 @Composable
 fun YearsScreen(
@@ -153,16 +149,25 @@ fun YearsScreen(
 
                         Row {
                             IconButton(onClick = { editingYear = year }) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Rename year")
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_edit_rounded_outline),
+                                    contentDescription = "Rename year",
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                             IconButton(onClick = { onDuplicateYear(year.id, year.year + 1) }) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate year")
+                                Icon(
+                                    Icons.Rounded.ContentCopy,
+                                    contentDescription = "Duplicate year",
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                             IconButton(onClick = { deletingYear = year }) {
                                 Icon(
-                                    Icons.Rounded.Delete,
+                                    painter = painterResource(R.drawable.ic_delete_rounded_outline),
                                     contentDescription = "Delete year",
-                                    tint = MaterialTheme.colorScheme.error
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }

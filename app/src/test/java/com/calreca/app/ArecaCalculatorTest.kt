@@ -1,5 +1,6 @@
 package com.calreca.app
 
+import com.calreca.app.data.CalrecaBackupCodec
 import com.calreca.app.data.SampleData
 import com.calreca.app.domain.calculator.ArecaCalculator
 import com.calreca.app.domain.model.BagEntry
@@ -113,5 +114,173 @@ class ArecaCalculatorTest {
         assertNotNull(ArecaCalculator.getBagWarning(55.0, isHalfBag = true, settings = settings))
         assertNotNull(ArecaCalculator.getBagWarning(1.5, isHalfBag = false, settings = settings))
         assertTrue(ArecaCalculator.getBagWarning(1.5, isHalfBag = false, settings = settings)!!.isSevere)
+    }
+
+    @Test
+    fun `respects configurable separator and max full bag weight`() {
+        val settings = YearSettings(
+            fullBagTareKg = 2.0,
+            halfBagTareKg = 1.0,
+            halfFullSeparatorKg = 45.0,
+            maxFullBagWeightKg = 95.0
+        )
+        assertNull(ArecaCalculator.getBagWarning(45.0, isHalfBag = false, settings = settings))
+        assertNull(ArecaCalculator.getBagWarning(44.0, isHalfBag = true, settings = settings))
+        assertNotNull(ArecaCalculator.getBagWarning(44.0, isHalfBag = false, settings = settings))
+        assertNotNull(ArecaCalculator.getBagWarning(45.0, isHalfBag = true, settings = settings))
+
+        val overMax = ArecaCalculator.getBagWarning(96.0, isHalfBag = false, settings = settings)
+        assertNotNull(overMax)
+        assertTrue(overMax!!.isSevere)
+    }
+
+    @Test
+    fun `encodes and decodes json backup with recalculated totals`() {
+        val original = HarvestYear(
+            year = 2026,
+            title = "Areca 2026",
+            settings = YearSettings(
+                fullBagTareKg = 2.0,
+                halfBagTareKg = 1.0,
+                ratePerQuintal = 6000.0,
+                halfFullSeparatorKg = 50.0,
+                maxFullBagWeightKg = 100.0
+            ),
+            days = listOf(
+                HarvestDay(
+                    label = "Day 1",
+                    bags = listOf(
+                        BagEntry(weightKg = 82.0, isHalfBag = false),
+                        BagEntry(weightKg = 31.0, isHalfBag = true)
+                    )
+                )
+            )
+        )
+
+        val encoded = CalrecaBackupCodec.encode(listOf(original))
+        assertTrue(encoded.contains("calreca-backup"))
+        assertTrue(encoded.contains("\"schemaVersion\": 1"))
+
+        val decoded = CalrecaBackupCodec.decode(encoded).getOrThrow()
+        assertEquals(1, decoded.years.size)
+
+        val origCalc = ArecaCalculator.calculateYear(original)
+        val restoredCalc = ArecaCalculator.calculateYear(decoded.years.first())
+        assertEquals(origCalc.grandNetWeightKg, restoredCalc.grandNetWeightKg, 0.001)
+        assertEquals(origCalc.grandFinalPrice, restoredCalc.grandFinalPrice, 0.001)
+    }
+
+    @Test
+    fun `backup decode rejects empty invalid wrong version and empty years`() {
+        assertTrue(CalrecaBackupCodec.decode("").isFailure)
+        assertTrue(CalrecaBackupCodec.decode("   ").isFailure)
+        assertTrue(CalrecaBackupCodec.decode("{not json").isFailure)
+        assertTrue(
+            CalrecaBackupCodec.decode(
+                """{"format":"other","schemaVersion":1,"years":[]}"""
+            ).isFailure
+        )
+        assertTrue(
+            CalrecaBackupCodec.decode(
+                """{"format":"calreca-backup","schemaVersion":99,"years":[{"year":2026}]}"""
+            ).isFailure
+        )
+    }
+
+    @Test
+    fun `backup decode sanitizes settings folds legacy half bags and drops non positive bags`() {
+        val raw = """
+            {
+              "format": "calreca-backup",
+              "schemaVersion": 1,
+              "unknownFutureField": "ignored",
+              "years": [
+                {
+                  "id": "",
+                  "year": 2025,
+                  "title": "",
+                  "settings": {
+                    "fullBagTareKg": -2.0,
+                    "halfBagTareKg": -1.0,
+                    "ratePerQuintal": -500.0,
+                    "kgPerQuintal": 0.0,
+                    "halfFullSeparatorKg": 0.0,
+                    "maxFullBagWeightKg": -10.0
+                  },
+                  "days": [],
+                  "halfBags": [
+                    { "id": "", "weightKg": 35.5, "isHalfBag": true },
+                    { "id": "bad", "weightKg": 0.0, "isHalfBag": true },
+                    { "id": "neg", "weightKg": -5.0, "isHalfBag": true }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val decoded = CalrecaBackupCodec.decode(raw).getOrThrow()
+        assertEquals(1, decoded.years.size)
+
+        val year = decoded.years.first()
+        assertTrue(year.id.isNotBlank())
+        assertEquals("Areca 2025", year.title)
+        assertEquals(0.0, year.settings.fullBagTareKg, 0.001)
+        assertEquals(0.0, year.settings.halfBagTareKg, 0.001)
+        assertEquals(0.0, year.settings.ratePerQuintal, 0.001)
+        assertEquals(100.0, year.settings.kgPerQuintal, 0.001)
+        assertEquals(50.0, year.settings.halfFullSeparatorKg, 0.001)
+        assertEquals(100.0, year.settings.maxFullBagWeightKg, 0.001)
+
+        // Legacy halfBags folded into generated Day 1; 0 and negative bags stripped
+        assertEquals(1, year.days.size)
+        assertTrue(year.halfBags.isEmpty())
+        assertEquals(1, year.days[0].bags.size)
+        assertEquals(35.5, year.days[0].bags[0].weightKg, 0.001)
+        assertTrue(year.days[0].bags[0].isHalfBag)
+        assertTrue(year.days[0].bags[0].id.isNotBlank())
+    }
+
+    @Test
+    fun `backup handles multi year round trip independently`() {
+        val y2024 = HarvestYear(
+            year = 2024,
+            settings = YearSettings(fullBagTareKg = 2.5, halfBagTareKg = 1.0, ratePerQuintal = 5500.0),
+            days = listOf(HarvestDay(label = "Day 1", bags = listOf(BagEntry(weightKg = 72.5, isHalfBag = false))))
+        )
+        val y2025 = HarvestYear(
+            year = 2025,
+            settings = YearSettings(fullBagTareKg = 2.0, halfBagTareKg = 1.0, ratePerQuintal = 6150.0, roundToWholeRupee = true),
+            days = listOf(HarvestDay(label = "Day 1", bags = listOf(BagEntry(weightKg = 41.0, isHalfBag = true))))
+        )
+
+        val multiJson = CalrecaBackupCodec.encode(listOf(y2024, y2025))
+        val decodedMulti = CalrecaBackupCodec.decode(multiJson).getOrThrow()
+        assertEquals(2, decodedMulti.years.size)
+
+        val singleJson = CalrecaBackupCodec.encode(listOf(y2025))
+        val decodedSingle = CalrecaBackupCodec.decode(singleJson).getOrThrow()
+        assertEquals(1, decodedSingle.years.size)
+        assertEquals(2025, decodedSingle.years.first().year)
+        assertEquals(
+            ArecaCalculator.calculateYear(y2025).grandFinalPrice,
+            ArecaCalculator.calculateYear(decodedSingle.years.first()).grandFinalPrice,
+            0.001
+        )
+    }
+
+    @Test
+    fun `enforces exact separator and max weight boundaries`() {
+        val settings = YearSettings(
+            fullBagTareKg = 2.0,
+            halfBagTareKg = 1.0,
+            halfFullSeparatorKg = 50.0,
+            maxFullBagWeightKg = 100.0
+        )
+        assertNull(ArecaCalculator.getBagWarning(50.0, isHalfBag = false, settings = settings))
+        assertNotNull(ArecaCalculator.getBagWarning(49.5, isHalfBag = false, settings = settings))
+        assertNull(ArecaCalculator.getBagWarning(49.5, isHalfBag = true, settings = settings))
+        assertNotNull(ArecaCalculator.getBagWarning(50.0, isHalfBag = true, settings = settings))
+        assertNull(ArecaCalculator.getBagWarning(100.0, isHalfBag = false, settings = settings))
+        assertTrue(ArecaCalculator.getBagWarning(100.01, isHalfBag = false, settings = settings)!!.isSevere)
     }
 }

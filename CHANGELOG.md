@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
+### Added
+- Back up and restore all years or export an individual year as JSON from Settings
+- Automatic full and half bag sorting when pasting multiple weights
+- Configurable half/full bag weight separator and maximum full bag weight per year
+- Year stepper and scrollable year picker when creating a new harvest year
+
+### Changed
+- Improved Settings organization with an app info card and version display
+
 ## [1.0.0] - 2026-12-30
 
 ### Added

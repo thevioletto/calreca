@@ -77,7 +77,9 @@ class CalrecaRepository(context: Context) {
                     fullBagMinWarnKg = ye.fullBagMinWarnKg,
                     fullBagMaxWarnKg = ye.fullBagMaxWarnKg,
                     halfBagMinWarnKg = ye.halfBagMinWarnKg,
-                    halfBagMaxWarnKg = ye.halfBagMaxWarnKg
+                    halfBagMaxWarnKg = ye.halfBagMaxWarnKg,
+                    halfFullSeparatorKg = ye.halfFullSeparatorKg,
+                    maxFullBagWeightKg = ye.maxFullBagWeightKg
                 ),
                 days = days,
                 halfBags = emptyList(),
@@ -129,6 +131,8 @@ class CalrecaRepository(context: Context) {
                 fullBagMaxWarnKg = y.settings.fullBagMaxWarnKg,
                 halfBagMinWarnKg = y.settings.halfBagMinWarnKg,
                 halfBagMaxWarnKg = y.settings.halfBagMaxWarnKg,
+                halfFullSeparatorKg = y.settings.halfFullSeparatorKg,
+                maxFullBagWeightKg = y.settings.maxFullBagWeightKg,
                 updatedAt = y.updatedAt
             )
         }

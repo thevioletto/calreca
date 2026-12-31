@@ -24,7 +24,14 @@ object SampleData {
             75, 73, 75, 78, 82, 72, 84, 82, 79, 76, 75, 73, 81, 77, 86,
             80, 76, 74, 73, 74, 77, 86, 78, 74, 85, 75, 82, 84, 86, 79
         )
-        val day2HalfWeights = listOf(45, 18)
+        val day1HalfWeights = listOf(45)
+        val day2HalfWeights = listOf(18)
+
+        val day1Bags = day1Weights.mapIndexed { idx, w ->
+            BagEntry(id = "d1-$idx", weightKg = w.toDouble(), isHalfBag = false)
+        } + day1HalfWeights.mapIndexed { idx, w ->
+            BagEntry(id = "d1-h-$idx", weightKg = w.toDouble(), isHalfBag = true)
+        }
 
         val day2Bags = day2Weights.mapIndexed { idx, w ->
             BagEntry(id = "d2-$idx", weightKg = w.toDouble(), isHalfBag = false)
@@ -48,9 +55,7 @@ object SampleData {
                 HarvestDay(
                     id = "day-2025-1",
                     label = "Day 1",
-                    bags = day1Weights.mapIndexed { idx, w ->
-                        BagEntry(id = "d1-$idx", weightKg = w.toDouble(), isHalfBag = false)
-                    }
+                    bags = day1Bags
                 ),
                 HarvestDay(
                     id = "day-2025-2",

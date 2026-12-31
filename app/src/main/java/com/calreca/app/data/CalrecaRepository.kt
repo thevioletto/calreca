@@ -96,7 +96,8 @@ class CalrecaRepository(context: Context) {
             }.getOrDefault(ThemeModeOption.LIGHT),
             useDynamicColor = prefsEntity?.useDynamicColor ?: false,
             hapticFeedback = prefsEntity?.hapticFeedback ?: true,
-            useBuiltInKeypad = prefsEntity?.useBuiltInKeypad ?: true
+            useBuiltInKeypad = prefsEntity?.useBuiltInKeypad ?: true,
+            useExpressiveNav = prefsEntity?.useExpressiveNav ?: false
         )
 
         val resolvedActiveId = prefsEntity?.activeYearId
@@ -184,7 +185,8 @@ class CalrecaRepository(context: Context) {
             themeMode = store.preferences.themeMode.name,
             useDynamicColor = store.preferences.useDynamicColor,
             hapticFeedback = store.preferences.hapticFeedback,
-            useBuiltInKeypad = store.preferences.useBuiltInKeypad
+            useBuiltInKeypad = store.preferences.useBuiltInKeypad,
+            useExpressiveNav = store.preferences.useExpressiveNav
         )
 
         dao.replaceEntireStore(yearEntities, dayEntities, bagEntities, prefsEntity)

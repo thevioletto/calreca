@@ -22,18 +22,18 @@ class ArecaCalculatorTest {
         val calc = ArecaCalculator.calculateYear(excelMode)
 
         assertEquals(24, calc.days[0].fullBagCount)
-        assertEquals(0, calc.days[0].halfBagCount)
-        assertEquals(1866.0, calc.days[0].grossWeightKg, 0.001)
+        assertEquals(1, calc.days[0].halfBagCount)
+        assertEquals(1911.0, calc.days[0].grossWeightKg, 0.001) // 1866 + 45
         assertEquals(48.0, calc.days[0].appliedTareWeightKg, 0.001)
-        assertEquals(1818.0, calc.days[0].netWeightKg, 0.001)
-        assertEquals(18.18, calc.days[0].netWeightQuintal, 0.001)
-        assertEquals(111807.0, calc.days[0].finalPrice, 0.001)
+        assertEquals(1863.0, calc.days[0].netWeightKg, 0.001) // 1818 + 45
+        assertEquals(18.63, calc.days[0].netWeightQuintal, 0.001)
+        assertEquals(114574.50, calc.days[0].finalPrice, 0.001)
 
         assertEquals(45, calc.days[1].fullBagCount)
-        assertEquals(2, calc.days[1].halfBagCount)
-        assertEquals(3571.0, calc.days[1].grossWeightKg, 0.001) // 3508 + 63
+        assertEquals(1, calc.days[1].halfBagCount)
+        assertEquals(3526.0, calc.days[1].grossWeightKg, 0.001) // 3508 + 18
         assertEquals(90.0, calc.days[1].appliedTareWeightKg, 0.001) // Excel mode skips half tare
-        assertEquals(3481.0, calc.days[1].netWeightKg, 0.001) // 3418 + 63
+        assertEquals(3436.0, calc.days[1].netWeightKg, 0.001) // 3418 + 18
 
         assertEquals(69, calc.totalFullBags)
         assertEquals(2, calc.totalHalfBags)
@@ -282,5 +282,15 @@ class ArecaCalculatorTest {
         assertNotNull(ArecaCalculator.getBagWarning(50.0, isHalfBag = true, settings = settings))
         assertNull(ArecaCalculator.getBagWarning(100.0, isHalfBag = false, settings = settings))
         assertTrue(ArecaCalculator.getBagWarning(100.01, isHalfBag = false, settings = settings)!!.isSevere)
+    }
+
+    @Test
+    fun `formats current date labels and avoids duplicates`() {
+        val first = ArecaCalculator.formatCurrentDateLabel(existingLabels = emptyList(), timestampMillis = 1798717000000L)
+        assertTrue(first.isNotBlank())
+        val second = ArecaCalculator.formatCurrentDateLabel(existingLabels = listOf(first), timestampMillis = 1798717000000L)
+        assertEquals("$first (2)", second)
+        val third = ArecaCalculator.formatCurrentDateLabel(existingLabels = listOf(first, second), timestampMillis = 1798717000000L)
+        assertEquals("$first (3)", third)
     }
 }

@@ -8,9 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,8 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,7 +61,7 @@ fun YearsScreen(
     onSelectYear: (String) -> Unit,
     onRequestNewYear: () -> Unit,
     onUpdateYearMeta: (yearId: String, title: String, notes: String) -> Unit,
-    onDuplicateYear: (yearId: String, newYearNumber: Int) -> Unit,
+    onOpenStats: (String) -> Unit,
     onDeleteYear: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -70,39 +75,51 @@ fun YearsScreen(
         onDispose { if (open) setBlur(false) }
     }
 
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .statusBarsPadding()
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Pinned Header (matches all screens)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Yearly Ledgers",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Button(
+                onClick = onRequestNewYear,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Text(
-                    text = "Yearly Ledgers",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Button(
-                    onClick = onRequestNewYear,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("New Year")
-                }
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("New Year")
             }
         }
 
-        items(years, key = { it.id }) { year ->
-            val calc = ArecaCalculator.calculateYear(year)
+        val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomInset + 104.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+
+        items(
+            items = years,
+            key = { it.id },
+            contentType = { "year_card" }
+        ) { year ->
+            val calc = remember(year) { ArecaCalculator.calculateYear(year) }
             val isActive = year.id == activeYearId
 
             Surface(
@@ -119,8 +136,8 @@ fun YearsScreen(
                 shape = RoundedCornerShape(28.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -137,28 +154,28 @@ fun YearsScreen(
                                     imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = "Active year",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Text(
                                 text = year.displayTitle,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
                             )
                         }
 
                         Row {
+                            IconButton(onClick = { onOpenStats(year.id) }) {
+                                Icon(
+                                    Icons.Rounded.BarChart,
+                                    contentDescription = "Year stats",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             IconButton(onClick = { editingYear = year }) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_edit_rounded_outline),
                                     contentDescription = "Rename year",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(onClick = { onDuplicateYear(year.id, year.year + 1) }) {
-                                Icon(
-                                    Icons.Rounded.ContentCopy,
-                                    contentDescription = "Duplicate year",
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -175,7 +192,7 @@ fun YearsScreen(
 
                     Text(
                         text = ArecaCalculator.formatRupees(calc.grandFinalPrice, year.settings.roundToWholeRupee),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -200,6 +217,7 @@ fun YearsScreen(
                 }
             }
         }
+        }
     }
 
     editingYear?.let { y ->
@@ -214,10 +232,29 @@ fun YearsScreen(
     }
 
     deletingYear?.let { y ->
+        val dayCount = y.days.size
+        val bagCount = y.days.sumOf { it.bags.size } + y.halfBags.size
+        val dayWord = if (dayCount == 1) "day" else "days"
+        val bagWord = if (bagCount == 1) "bag" else "bags"
+        val lastLedgerNote = if (years.size == 1) {
+            "\n\nThis is your only ledger, so you will return to the setup screen."
+        } else ""
         AlertDialog(
             onDismissRequest = { deletingYear = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
             title = { Text("Delete ${y.displayTitle}?") },
-            text = { Text("This will permanently remove all days, bags, and settings for ${y.displayTitle}.") },
+            text = {
+                Text(
+                    "This permanently deletes $dayCount $dayWord, $bagCount $bagWord, and all settings for ${y.displayTitle}. This action cannot be undone.$lastLedgerNote"
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -226,7 +263,7 @@ fun YearsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Delete")
+                    Text("Delete Ledger")
                 }
             },
             dismissButton = {
@@ -246,6 +283,7 @@ private fun EditYearMetaDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         title = { Text("Rename Year") },
         text = {
             OutlinedTextField(

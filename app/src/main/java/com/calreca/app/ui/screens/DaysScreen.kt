@@ -9,9 +9,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -140,82 +144,89 @@ fun DaysScreen(
     val fullTareLabel = ArecaCalculator.formatWeight(year.settings.fullBagTareKg, true)
     val halfTareLabel = ArecaCalculator.formatWeight(year.settings.halfBagTareKg, true)
 
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .statusBarsPadding()
     ) {
-        // Horizontal M3E connected day selector with + Day pinned to the right
-        item {
+        // Pinned horizontal M3E connected day selector with + Day on the right
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    year.days.forEachIndexed { index, day ->
-                        val selected = activeDay?.id == day.id
-                        val shapes = when {
-                            year.days.size == 1 -> ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.MinHeight)
-                            index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            index == year.days.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        }
-                        ToggleButton(
-                            checked = selected,
-                            onCheckedChange = { onSelectSection(BagSection.Day(day.id)) },
-                            shapes = shapes,
-                            colors = ToggleButtonDefaults.colors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Text(
-                                text = "${day.label} (${day.bags.size})",
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
+                year.days.forEachIndexed { index, day ->
+                    val selected = activeDay?.id == day.id
+                    val shapes = when {
+                        year.days.size == 1 -> ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.MinHeight)
+                        index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        index == year.days.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onAddDay),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = CircleShape
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Add Day",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    ToggleButton(
+                        checked = selected,
+                        onCheckedChange = { onSelectSection(BagSection.Day(day.id)) },
+                        shapes = shapes,
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            checkedContainerColor = MaterialTheme.colorScheme.primary,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimary
                         )
+                    ) {
                         Text(
-                            text = "Day",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            text = "${day.label} (${day.bags.size})",
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
                         )
                     }
                 }
             }
+
+            Surface(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onAddDay),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = CircleShape
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Add Day",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Day",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
         }
+
+        val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomInset + 104.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
 
         // Running totals card for selected day (includes full & half counts)
         if (activeDay != null && activeDayCalc != null) {
@@ -227,8 +238,8 @@ fun DaysScreen(
                 ) {
                     val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -238,8 +249,8 @@ fun DaysScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = activeDay.label,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
                                     color = contentColor
                                 )
                                 Text(
@@ -291,7 +302,7 @@ fun DaysScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest
             ) {
                 Column(
@@ -323,7 +334,8 @@ fun DaysScreen(
                                 Icon(
                                     Icons.Rounded.ContentPaste,
                                     contentDescription = "Paste multiple weights",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(onClick = { onToggleKeypad(!useBuiltInKeypad) }) {
@@ -334,7 +346,8 @@ fun DaysScreen(
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
+                                    },
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -437,10 +450,21 @@ fun DaysScreen(
 
         // Recorded bags for this day
         item {
-            SectionHeader(
-                title = "Bags (${entries.size})",
-                subtitle = "Tap any bag to edit, switch Full/Half, or delete"
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Bags (${entries.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Text(
+                    text = "Tap any bag to edit, switch Full/Half, or delete",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
         }
 
         item {
@@ -520,6 +544,7 @@ fun DaysScreen(
                 }
             }
         }
+        }
     }
 
     editingBag?.let { bag ->
@@ -564,6 +589,7 @@ fun DaysScreen(
     showDeleteDayConfirm?.let { day ->
         AlertDialog(
             onDismissRequest = { showDeleteDayConfirm = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text("Delete ${day.label}?") },
             text = { Text("Removes all ${day.bags.size} bags recorded in ${day.label}.") },
             confirmButton = {
@@ -588,6 +614,7 @@ fun DaysScreen(
         val wText = ArecaCalculator.formatWeight(weightKg, true)
         AlertDialog(
             onDismissRequest = { pendingMaxExceeded = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text("Weight above limit") },
             text = {
                 Text("$wText kg exceeds the maximum allowed bag weight of $maxFullLabel kg. You can adjust this limit in Settings.")
@@ -615,6 +642,7 @@ fun DaysScreen(
         val confirmText = if (suggestedHalf) "Change to Half Bag" else "Change to Full Bag"
         AlertDialog(
             onDismissRequest = { pendingBagSwitch = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text(title) },
             text = { Text(message) },
             confirmButton = {
@@ -647,7 +675,7 @@ private fun MiniMetric(label: String, value: String, color: Color) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.ExtraBold,
             color = color
         )
@@ -704,6 +732,7 @@ private fun EditBagDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         title = { Text("Edit Bag") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -734,7 +763,7 @@ private fun EditBagDialog(
             }
         },
         confirmButton = {
-            if (crossesSeparator && parsed != null) {
+            if (crossesSeparator) {
                 Button(
                     onClick = {
                         val nextHalf = parsed < separator
@@ -785,6 +814,7 @@ private fun BulkAddDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         title = { Text("Paste Bag Weights") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -847,6 +877,7 @@ private fun EditDayDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         title = { Text("Edit Day Details") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

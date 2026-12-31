@@ -72,7 +72,8 @@ data class AppPreferences(
     val themeMode: ThemeModeOption = ThemeModeOption.LIGHT,
     val useDynamicColor: Boolean = false,
     val hapticFeedback: Boolean = true,
-    val useBuiltInKeypad: Boolean = true
+    val useBuiltInKeypad: Boolean = true,
+    val useExpressiveNav: Boolean = false
 )
 
 @Serializable

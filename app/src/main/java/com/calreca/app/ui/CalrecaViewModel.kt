@@ -28,7 +28,7 @@ import java.util.UUID
 enum class NavTab(val label: String) {
     HOME("Home"),
     DAYS("Days"),
-    YEARS("Years"),
+    YEARS("Ledgers"),
     SETTINGS("Settings")
 }
 
@@ -154,7 +154,8 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
             fullBagTareKg = fullBagTareKg.coerceAtLeast(0.0),
             halfBagTareKg = halfBagTareKg.coerceAtLeast(0.0)
         )
-        val firstDay = HarvestDay(label = "Day 1")
+        val firstDayLabel = ArecaCalculator.formatCurrentDateLabel()
+        val firstDay = HarvestDay(label = firstDayLabel)
         val newYear = HarvestYear(
             id = UUID.randomUUID().toString(),
             year = yearNumber,
@@ -172,7 +173,7 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
                 store = updatedStore,
                 selectedTab = NavTab.DAYS,
                 selectedSection = BagSection.Day(firstDay.id),
-                statusMessage = "${newYear.displayTitle} ready — start Day 1"
+                statusMessage = "${newYear.displayTitle} ready — start $firstDayLabel"
             )
         }
     }
@@ -187,34 +188,6 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
                         updatedAt = System.currentTimeMillis()
                     ) else y
                 }
-            )
-        }
-    }
-
-    fun duplicateYear(yearId: String, newYearNumber: Int) {
-        val source = _uiState.value.store.years.find { it.id == yearId } ?: return
-        val clonedDays = source.days.map { d ->
-            d.copy(
-                id = UUID.randomUUID().toString(),
-                bags = d.bags.map { it.copy(id = UUID.randomUUID().toString()) }
-            )
-        }
-        val copy = source.copy(
-            id = UUID.randomUUID().toString(),
-            year = newYearNumber,
-            title = "Areca $newYearNumber",
-            days = clonedDays,
-            halfBags = source.halfBags.map { it.copy(id = UUID.randomUUID().toString()) },
-            updatedAt = System.currentTimeMillis()
-        )
-        _uiState.update { state ->
-            val updatedYears = (state.store.years + copy).sortedByDescending { it.year }
-            val updatedStore = state.store.copy(years = updatedYears, activeYearId = copy.id)
-            viewModelScope.launch { repository.save(updatedStore) }
-            state.copy(
-                store = updatedStore,
-                selectedSection = copy.days.firstOrNull()?.let { BagSection.Day(it.id) } ?: BagSection.HalfBags,
-                statusMessage = "Duplicated as ${copy.displayTitle}"
             )
         }
     }
@@ -238,10 +211,10 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
 
     fun addDay(label: String? = null, dateNote: String = "") {
         val active = _uiState.value.activeYear ?: return
-        val nextNumber = active.days.size + 1
+        val autoLabel = ArecaCalculator.formatCurrentDateLabel(active.days.map { it.label })
         val newDay = HarvestDay(
             id = UUID.randomUUID().toString(),
-            label = label?.trim()?.ifBlank { "Day $nextNumber" } ?: "Day $nextNumber",
+            label = label?.trim()?.ifBlank { autoLabel } ?: autoLabel,
             dateNote = dateNote.trim()
         )
         updateActiveYear { y -> y.copy(days = y.days + newDay) }
@@ -287,7 +260,8 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
             ?: active.days.firstOrNull()?.id
 
         if (targetDayId == null) {
-            val newDay = HarvestDay(label = "Day 1", bags = listOf(entry))
+            val autoLabel = ArecaCalculator.formatCurrentDateLabel(active.days.map { it.label })
+            val newDay = HarvestDay(label = autoLabel, bags = listOf(entry))
             updateActiveYear { y -> y.copy(days = y.days + newDay) }
             _uiState.update { it.copy(selectedSection = BagSection.Day(newDay.id)) }
         } else {
@@ -420,6 +394,22 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
         updateActiveYear { y -> y.copy(settings = transform(y.settings)) }
     }
 
+    fun updateSeparatorAndReclassify(newSeparatorKg: Double) {
+        val safeSep = newSeparatorKg.takeIf { it > 0.0 } ?: ArecaCalculator.HALF_FULL_SEPARATOR_KG
+        updateActiveYear { y ->
+            y.copy(
+                settings = y.settings.copy(halfFullSeparatorKg = safeSep),
+                days = y.days.map { d ->
+                    d.copy(
+                        bags = d.bags.map { b ->
+                            b.copy(isHalfBag = b.weightKg < safeSep)
+                        }
+                    )
+                }
+            )
+        }
+    }
+
     // ---- App Preferences ----
 
     fun setTextScale(scale: TextScaleOption) {
@@ -440,6 +430,10 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
 
     fun setUseBuiltInKeypad(enabled: Boolean) {
         updateStore { it.copy(preferences = it.preferences.copy(useBuiltInKeypad = enabled)) }
+    }
+
+    fun setUseExpressiveNav(enabled: Boolean) {
+        updateStore { it.copy(preferences = it.preferences.copy(useExpressiveNav = enabled)) }
     }
 
     // ---- Backup & Restore (JSON) ----

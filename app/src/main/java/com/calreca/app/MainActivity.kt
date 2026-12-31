@@ -52,9 +52,11 @@ import com.calreca.app.R
 import com.calreca.app.data.CalrecaBackup
 import com.calreca.app.ui.components.AnimatedBubbleNavigationBar
 import com.calreca.app.ui.components.BubbleNavItem
+import com.calreca.app.ui.components.FixedBottomNavigationBar
 import com.calreca.app.ui.screens.DaysScreen
 import com.calreca.app.ui.screens.HomeScreen
 import com.calreca.app.ui.screens.SettingsScreen
+import com.calreca.app.ui.screens.YearStatsScreen
 import com.calreca.app.ui.screens.YearsScreen
 import com.calreca.app.ui.theme.CalrecaTheme
 
@@ -75,7 +77,14 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showNewYearSetup by remember { mutableStateOf(false) }
+    var statsYearId by remember { mutableStateOf<String?>(null) }
     var isDialogBackdropActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.selectedTab) {
+        if (state.selectedTab != NavTab.YEARS) {
+            statsYearId = null
+        }
+    }
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
     var pendingImportBackup by remember { mutableStateOf<CalrecaBackup?>(null) }
 
@@ -128,7 +137,11 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message = msg, duration = SnackbarDuration.Short)
+        snackbarHostState.showSnackbar(
+            message = msg,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
         viewModel.clearStatusMessage()
     }
 
@@ -156,7 +169,9 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
             color = MaterialTheme.colorScheme.background
         ) {
             val activeYear = state.activeYear
-            val activeCalc = state.activeYearCalculation
+            val activeCalc = remember(activeYear) {
+                activeYear?.let { com.calreca.app.domain.calculator.ArecaCalculator.calculateYear(it) }
+            }
 
             if (!state.isLoaded) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -198,7 +213,7 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
                         ),
                         BubbleNavItem(
                             NavTab.YEARS,
-                            "Years",
+                            "Ledgers",
                             R.drawable.ic_calendar_month_rounded_outline,
                             R.drawable.ic_calendar_month_rounded_filled
                         ),
@@ -247,6 +262,7 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
                                     slideOutHorizontally(animationSpec = spatialSpec) { (-it * 0.12f * dir).toInt() } +
                                         fadeOut(animationSpec = effectsSpec)
                                 )
+                                .using(null)
                         },
                         label = "tab_content"
                     ) { tab ->
@@ -286,18 +302,45 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
                                 onDeleteBag = viewModel::deleteBag
                             )
 
-                            NavTab.YEARS -> YearsScreen(
-                                years = state.store.years,
-                                activeYearId = state.store.activeYearId,
-                                onSelectYear = { yearId ->
-                                    viewModel.selectYear(yearId)
-                                    viewModel.selectTab(NavTab.HOME)
-                                },
-                                onRequestNewYear = { showNewYearSetup = true },
-                                onUpdateYearMeta = viewModel::updateYearMeta,
-                                onDuplicateYear = viewModel::duplicateYear,
-                                onDeleteYear = viewModel::deleteYear
-                            )
+                            NavTab.YEARS -> {
+                                val statsYear = statsYearId?.let { id -> state.store.years.find { it.id == id } }
+                                AnimatedContent(
+                                    targetState = statsYear,
+                                    transitionSpec = {
+                                        val openingStats = targetState != null
+                                        val dir = if (openingStats) 1 else -1
+                                        (slideInHorizontally(animationSpec = spatialSpec) { (it * 0.2f * dir).toInt() } +
+                                            fadeIn(animationSpec = effectsSpec) +
+                                            scaleIn(initialScale = 0.96f, animationSpec = scaleSpec))
+                                            .togetherWith(
+                                                slideOutHorizontally(animationSpec = spatialSpec) { (-it * 0.14f * dir).toInt() } +
+                                                    fadeOut(animationSpec = effectsSpec)
+                                            )
+                                            .using(null)
+                                    },
+                                    label = "year_stats_content"
+                                ) { targetStats ->
+                                    if (targetStats != null) {
+                                        YearStatsScreen(
+                                            year = targetStats,
+                                            onBack = { statsYearId = null }
+                                        )
+                                    } else {
+                                        YearsScreen(
+                                            years = state.store.years,
+                                            activeYearId = state.store.activeYearId,
+                                            onSelectYear = { yearId ->
+                                                viewModel.selectYear(yearId)
+                                                viewModel.selectTab(NavTab.HOME)
+                                            },
+                                            onRequestNewYear = { showNewYearSetup = true },
+                                            onUpdateYearMeta = viewModel::updateYearMeta,
+                                            onOpenStats = { yearId -> statsYearId = yearId },
+                                            onDeleteYear = viewModel::deleteYear
+                                        )
+                                    }
+                                }
+                            }
 
                             NavTab.SETTINGS -> SettingsScreen(
                                 year = activeYear,
@@ -308,11 +351,13 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
                                 onExportCurrentYear = { launchExportYear(activeYear.id, activeYear.year) },
                                 onImportBackup = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                                 onUpdateYearSettings = viewModel::updateYearSettings,
+                                onUpdateSeparatorAndReclassify = viewModel::updateSeparatorAndReclassify,
                                 onSetTextScale = viewModel::setTextScale,
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetUseDynamicColor = viewModel::setUseDynamicColor,
                                 onSetHapticFeedback = viewModel::setHapticFeedback,
-                                onSetUseBuiltInKeypad = viewModel::setUseBuiltInKeypad
+                                onSetUseBuiltInKeypad = viewModel::setUseBuiltInKeypad,
+                                onSetUseExpressiveNav = viewModel::setUseExpressiveNav
                             )
                         }
                     }
@@ -322,16 +367,26 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 86.dp)
+                            .padding(bottom = if (state.preferences.useExpressiveNav) 86.dp else 88.dp)
                     )
 
-                        AnimatedBubbleNavigationBar(
-                            items = navItems,
-                            selectedRoute = state.selectedTab,
-                            onSelect = viewModel::selectTab,
-                            hapticEnabled = state.preferences.hapticFeedback,
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
+                        if (state.preferences.useExpressiveNav) {
+                            AnimatedBubbleNavigationBar(
+                                items = navItems,
+                                selectedRoute = state.selectedTab,
+                                onSelect = viewModel::selectTab,
+                                hapticEnabled = state.preferences.hapticFeedback,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                        } else {
+                            FixedBottomNavigationBar(
+                                items = navItems,
+                                selectedRoute = state.selectedTab,
+                                onSelect = viewModel::selectTab,
+                                hapticEnabled = state.preferences.hapticFeedback,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                        }
                     }
 
                     if (scrimAlpha > 0f) {
@@ -355,6 +410,7 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
                 } else ""
                 AlertDialog(
                     onDismissRequest = { pendingImportBackup = null },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                     title = { Text("Import backup?") },
                     text = {
                         Text(

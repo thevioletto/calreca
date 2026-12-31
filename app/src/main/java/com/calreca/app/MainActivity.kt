@@ -4,8 +4,10 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,6 +24,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.blur
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +34,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.calreca.app.R
+import com.calreca.app.data.CalrecaBackup
 import com.calreca.app.ui.components.AnimatedBubbleNavigationBar
 import com.calreca.app.ui.components.BubbleNavItem
 import com.calreca.app.ui.screens.DaysScreen
@@ -69,6 +76,55 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     var showNewYearSetup by remember { mutableStateOf(false) }
     var isDialogBackdropActive by remember { mutableStateOf(false) }
+    var pendingExportJson by remember { mutableStateOf<String?>(null) }
+    var pendingImportBackup by remember { mutableStateOf<CalrecaBackup?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val jsonPayload = pendingExportJson
+        pendingExportJson = null
+        if (uri == null || jsonPayload == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                writer.write(jsonPayload)
+            } ?: error("Could not open file for writing")
+        }.onSuccess {
+            viewModel.showStatus("Backup saved")
+        }.onFailure { err ->
+            viewModel.showStatus("Export failed: ${err.localizedMessage ?: "unknown error"}")
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: error("Could not read file")
+        }.mapCatching { raw ->
+            viewModel.parseBackupJson(raw).getOrThrow()
+        }.onSuccess { backup ->
+            pendingImportBackup = backup
+        }.onFailure { err ->
+            viewModel.showStatus("Import failed: ${err.localizedMessage ?: "invalid file"}")
+        }
+    }
+
+    fun backupTimestamp(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(java.util.Date())
+
+    fun launchExportAll() {
+        pendingExportJson = viewModel.exportAllYearsJson()
+        exportLauncher.launch("calreca-backup-${backupTimestamp()}.json")
+    }
+
+    fun launchExportYear(yearId: String, yearNumber: Int) {
+        val payload = viewModel.exportYearJson(yearId) ?: return
+        pendingExportJson = payload
+        exportLauncher.launch("calreca-$yearNumber-${backupTimestamp()}.json")
+    }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
@@ -248,6 +304,9 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
                                 calculation = activeCalc,
                                 preferences = state.preferences,
                                 onOpenYears = { viewModel.selectTab(NavTab.YEARS) },
+                                onExportAllYears = { launchExportAll() },
+                                onExportCurrentYear = { launchExportYear(activeYear.id, activeYear.year) },
+                                onImportBackup = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                                 onUpdateYearSettings = viewModel::updateYearSettings,
                                 onSetTextScale = viewModel::setTextScale,
                                 onSetThemeMode = viewModel::setThemeMode,
@@ -284,6 +343,38 @@ fun CalrecaApp(viewModel: CalrecaViewModel = viewModel()) {
                     }
                     }
                 }
+            }
+
+            pendingImportBackup?.let { backup ->
+                val existingNumbers = state.store.years.map { it.year }.toSet()
+                val overlapping = backup.years.filter { it.year in existingNumbers }.map { it.year }
+                val totalBags = backup.years.sumOf { y -> y.days.sumOf { it.bags.size } }
+                val yearsText = backup.years.joinToString(", ") { it.displayTitle }
+                val overlapNote = if (overlapping.isNotEmpty()) {
+                    "\n\nExisting year${if (overlapping.size == 1) "" else "s"} (${overlapping.joinToString(", ")}) will be updated if you choose Import."
+                } else ""
+                AlertDialog(
+                    onDismissRequest = { pendingImportBackup = null },
+                    title = { Text("Import backup?") },
+                    text = {
+                        Text(
+                            "Found ${backup.years.size} year${if (backup.years.size == 1) "" else "s"} ($yearsText) with $totalBags bag${if (totalBags == 1) "" else "s"}. Totals will be recalculated automatically.$overlapNote"
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                viewModel.importBackup(backup, replaceAll = false)
+                                pendingImportBackup = null
+                            }
+                        ) {
+                            Text("Import")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingImportBackup = null }) { Text("Cancel") }
+                    }
+                )
             }
         }
     }

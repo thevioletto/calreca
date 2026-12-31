@@ -256,20 +256,33 @@ object ArecaCalculator {
     }
 
     const val HALF_FULL_SEPARATOR_KG = 50.0
+    const val MAX_FULL_BAG_WEIGHT_KG = 100.0
+
+    fun getSeparatorKg(settings: YearSettings): Double =
+        settings.halfFullSeparatorKg.takeIf { it > 0.0 } ?: HALF_FULL_SEPARATOR_KG
+
+    fun getMaxFullBagKg(settings: YearSettings): Double =
+        settings.maxFullBagWeightKg.takeIf { it > 0.0 } ?: MAX_FULL_BAG_WEIGHT_KG
 
     fun getBagWarning(weightKg: Double, isHalfBag: Boolean, settings: YearSettings): BagWarning? {
         if (weightKg <= 0.0) {
             return BagWarning("Weight must be more than 0 kg", isSevere = true)
         }
+        val maxFull = getMaxFullBagKg(settings)
+        if (weightKg > maxFull) {
+            return BagWarning("Exceeds max weight (${formatWeight(maxFull, true)} kg)", isSevere = true)
+        }
         val tare = if (isHalfBag) settings.halfBagTareKg else settings.fullBagTareKg
         if (weightKg <= tare) {
             return BagWarning("Lighter than empty bag (${formatWeight(tare, true)} kg)", isSevere = true)
         }
-        if (!isHalfBag && weightKg < HALF_FULL_SEPARATOR_KG) {
-            return BagWarning("Under 50 kg — use Half Bag?")
+        val separator = getSeparatorKg(settings)
+        val sepLabel = formatWeight(separator, true)
+        if (!isHalfBag && weightKg < separator) {
+            return BagWarning("Under $sepLabel kg — use Half Bag?")
         }
-        if (isHalfBag && weightKg >= HALF_FULL_SEPARATOR_KG) {
-            return BagWarning("50 kg or more — use Full Bag?")
+        if (isHalfBag && weightKg >= separator) {
+            return BagWarning("$sepLabel kg or more — use Full Bag?")
         }
         return null
     }

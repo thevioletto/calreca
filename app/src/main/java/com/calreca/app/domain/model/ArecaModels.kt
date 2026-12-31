@@ -32,7 +32,9 @@ data class YearSettings(
     val fullBagMinWarnKg: Double = 40.0,
     val fullBagMaxWarnKg: Double = 130.0,
     val halfBagMinWarnKg: Double = 5.0,
-    val halfBagMaxWarnKg: Double = 105.0
+    val halfBagMaxWarnKg: Double = 105.0,
+    val halfFullSeparatorKg: Double = 50.0,
+    val maxFullBagWeightKg: Double = 100.0
 )
 
 @Serializable

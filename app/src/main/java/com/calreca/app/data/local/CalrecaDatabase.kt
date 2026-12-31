@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,7 +14,7 @@ import androidx.room.RoomDatabase
         BagEntryEntity::class,
         AppPreferencesEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class CalrecaDatabase : RoomDatabase() {
@@ -22,13 +24,23 @@ abstract class CalrecaDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: CalrecaDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE harvest_years ADD COLUMN halfFullSeparatorKg REAL NOT NULL DEFAULT 50.0")
+                db.execSQL("ALTER TABLE harvest_years ADD COLUMN maxFullBagWeightKg REAL NOT NULL DEFAULT 100.0")
+            }
+        }
+
         fun getInstance(context: Context): CalrecaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     CalrecaDatabase::class.java,
                     "calreca.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

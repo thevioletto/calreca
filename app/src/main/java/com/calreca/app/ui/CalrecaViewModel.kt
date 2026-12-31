@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.calreca.app.data.CalrecaBackup
+import com.calreca.app.data.CalrecaBackupCodec
 import com.calreca.app.data.CalrecaRepository
 import com.calreca.app.data.SampleData
 import com.calreca.app.domain.calculator.ArecaCalculator
@@ -297,21 +299,44 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun addBulkBags(weights: List<Double>, isHalfBag: Boolean = false) {
-        val valid = weights.filter { it > 0.0 }.map {
-            BagEntry(weightKg = ArecaCalculator.round2(it), isHalfBag = isHalfBag)
-        }
-        if (valid.isEmpty()) return
+    fun addBulkBags(weights: List<Double>) {
         val active = _uiState.value.activeYear ?: return
+        val separator = ArecaCalculator.getSeparatorKg(active.settings)
+        val maxFull = ArecaCalculator.getMaxFullBagKg(active.settings)
+
+        val positive = weights.filter { it > 0.0 }
+        val allowed = positive.filter { it <= maxFull }
+        val skippedOverMax = positive.size - allowed.size
+        if (allowed.isEmpty()) {
+            if (skippedOverMax > 0) {
+                val maxLabel = ArecaCalculator.formatWeight(maxFull, true)
+                _uiState.update { it.copy(statusMessage = "Skipped $skippedOverMax bag(s) above $maxLabel kg max") }
+            }
+            return
+        }
+
+        val entries = allowed.map { w ->
+            BagEntry(
+                weightKg = ArecaCalculator.round2(w),
+                isHalfBag = w < separator
+            )
+        }
+        val fullCount = entries.count { !it.isHalfBag }
+        val halfCount = entries.count { it.isHalfBag }
+
         val targetDayId = (_uiState.value.selectedSection as? BagSection.Day)?.dayId
             ?.takeIf { id -> active.days.any { it.id == id } }
             ?: active.days.firstOrNull()?.id ?: return
         updateActiveYear { y ->
             y.copy(days = y.days.map { d ->
-                if (d.id == targetDayId) d.copy(bags = d.bags + valid) else d
+                if (d.id == targetDayId) d.copy(bags = d.bags + entries) else d
             })
         }
-        _uiState.update { it.copy(statusMessage = "Added ${valid.size} bag${if (valid.size == 1) "" else "s"}") }
+        val skippedNote = if (skippedOverMax > 0) " · $skippedOverMax skipped (> ${ArecaCalculator.formatWeight(maxFull, true)} kg)" else ""
+        val bagWord = if (entries.size == 1) "bag" else "bags"
+        _uiState.update {
+            it.copy(statusMessage = "Added ${entries.size} $bagWord ($fullCount full, $halfCount half)$skippedNote")
+        }
     }
 
     fun updateBag(entryId: String, newWeightKg: Double, newIsHalfBag: Boolean, newNote: String) {
@@ -415,6 +440,54 @@ class CalrecaViewModel(application: Application) : AndroidViewModel(application)
 
     fun setUseBuiltInKeypad(enabled: Boolean) {
         updateStore { it.copy(preferences = it.preferences.copy(useBuiltInKeypad = enabled)) }
+    }
+
+    // ---- Backup & Restore (JSON) ----
+
+    fun exportAllYearsJson(): String =
+        CalrecaBackupCodec.encode(_uiState.value.store.years)
+
+    fun exportYearJson(yearId: String): String? {
+        val target = _uiState.value.store.years.find { it.id == yearId } ?: return null
+        return CalrecaBackupCodec.encode(listOf(target))
+    }
+
+    fun parseBackupJson(rawJson: String): Result<CalrecaBackup> =
+        CalrecaBackupCodec.decode(rawJson)
+
+    fun showStatus(message: String) {
+        _uiState.update { it.copy(statusMessage = message) }
+    }
+
+    fun importBackup(backup: CalrecaBackup, replaceAll: Boolean) {
+        val importedYears = backup.years.map { it.copy(updatedAt = System.currentTimeMillis()) }
+        if (importedYears.isEmpty()) return
+
+        _uiState.update { state ->
+            val nextYears = if (replaceAll) {
+                importedYears
+            } else {
+                val importedByYearNumber = importedYears.associateBy { it.year }
+                val keptExisting = state.store.years.filterNot { it.year in importedByYearNumber }
+                keptExisting + importedYears
+            }.sortedByDescending { it.year }
+
+            val nextActive = nextYears.find { it.id == importedYears.first().id }
+                ?: nextYears.find { it.id == state.store.activeYearId }
+                ?: nextYears.firstOrNull()
+
+            val nextSection = nextActive?.days?.firstOrNull()?.let { BagSection.Day(it.id) } ?: BagSection.HalfBags
+            val updatedStore = state.store.copy(years = nextYears, activeYearId = nextActive?.id)
+            viewModelScope.launch { repository.save(updatedStore) }
+
+            val count = importedYears.size
+            val word = if (count == 1) "year" else "years"
+            state.copy(
+                store = updatedStore,
+                selectedSection = nextSection,
+                statusMessage = if (replaceAll) "Restored $count $word" else "Imported $count $word"
+            )
+        }
     }
 
     // ---- Share ----

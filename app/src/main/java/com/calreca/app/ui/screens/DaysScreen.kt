@@ -24,8 +24,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -51,15 +49,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.calreca.app.R
 import com.calreca.app.domain.calculator.ArecaCalculator
 import com.calreca.app.domain.calculator.YearCalculation
 import com.calreca.app.domain.model.BagEntry
 import com.calreca.app.domain.model.HarvestDay
 import com.calreca.app.domain.model.HarvestYear
+import com.calreca.app.domain.model.YearSettings
 import com.calreca.app.ui.BagSection
 import com.calreca.app.ui.components.ExpressiveConnectedToggleGroup
 import com.calreca.app.ui.components.SectionHeader
@@ -79,7 +80,7 @@ fun DaysScreen(
     onRenameDay: (dayId: String, label: String, dateNote: String, customRate: Double?) -> Unit,
     onDeleteDay: (dayId: String) -> Unit,
     onAddBag: (Double, Boolean, String) -> Unit,
-    onAddBulkBags: (List<Double>, Boolean) -> Unit,
+    onAddBulkBags: (List<Double>) -> Unit,
     onUpdateBag: (entryId: String, weightKg: Double, isHalfBag: Boolean, note: String) -> Unit,
     onDeleteBag: (entryId: String) -> Unit,
     modifier: Modifier = Modifier
@@ -91,10 +92,11 @@ fun DaysScreen(
     var showDayEditDialog by remember { mutableStateOf<HarvestDay?>(null) }
     var showDeleteDayConfirm by remember { mutableStateOf<HarvestDay?>(null) }
     var pendingBagSwitch by remember { mutableStateOf<Pair<Double, Boolean>?>(null) } // (weightKg, suggestedIsHalf)
+    var pendingMaxExceeded by remember { mutableStateOf<Double?>(null) }
 
     val setBlur = com.calreca.app.ui.components.LocalSetBackdropBlur.current
-    androidx.compose.runtime.DisposableEffect(editingBag, showBulkDialog, showDayEditDialog, showDeleteDayConfirm, pendingBagSwitch) {
-        val open = editingBag != null || showBulkDialog || showDayEditDialog != null || showDeleteDayConfirm != null || pendingBagSwitch != null
+    androidx.compose.runtime.DisposableEffect(editingBag, showBulkDialog, showDayEditDialog, showDeleteDayConfirm, pendingBagSwitch, pendingMaxExceeded) {
+        val open = editingBag != null || showBulkDialog || showDayEditDialog != null || showDeleteDayConfirm != null || pendingBagSwitch != null || pendingMaxExceeded != null
         setBlur(open)
         onDispose { if (open) setBlur(false) }
     }
@@ -111,14 +113,23 @@ fun DaysScreen(
         ArecaCalculator.getBagWarning(it, isHalfEntry, year.settings)
     }
 
+    val separatorKg = ArecaCalculator.getSeparatorKg(year.settings)
+    val maxFullKg = ArecaCalculator.getMaxFullBagKg(year.settings)
+    val separatorLabel = ArecaCalculator.formatWeight(separatorKg, true)
+    val maxFullLabel = ArecaCalculator.formatWeight(maxFullKg, true)
+
     fun submitWeight() {
         val w = inputWeight.toDoubleOrNull() ?: return
         if (w <= 0.0) return
-        if (!isHalfEntry && w < ArecaCalculator.HALF_FULL_SEPARATOR_KG) {
+        if (w > maxFullKg) {
+            pendingMaxExceeded = w
+            return
+        }
+        if (!isHalfEntry && w < separatorKg) {
             pendingBagSwitch = w to true
             return
         }
-        if (isHalfEntry && w >= ArecaCalculator.HALF_FULL_SEPARATOR_KG) {
+        if (isHalfEntry && w >= separatorKg) {
             pendingBagSwitch = w to false
             return
         }
@@ -239,11 +250,21 @@ fun DaysScreen(
                             }
                             Row {
                                 IconButton(onClick = { showDayEditDialog = activeDay }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit day", tint = contentColor)
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_edit_rounded_outline),
+                                        contentDescription = "Edit day",
+                                        tint = contentColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
                                 if (year.days.size > 1) {
                                     IconButton(onClick = { showDeleteDayConfirm = activeDay }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete day", tint = contentColor)
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_delete_rounded_outline),
+                                            contentDescription = "Delete day",
+                                            tint = contentColor,
+                                            modifier = Modifier.size(22.dp)
+                                        )
                                     }
                                 }
                             }
@@ -334,7 +355,7 @@ fun DaysScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 18.dp, vertical = 14.dp),
                                 horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.Bottom
+                                verticalAlignment = Alignment.Top
                             ) {
                                 Text(
                                     text = inputWeight.ifEmpty { "0" },
@@ -344,14 +365,15 @@ fun DaysScreen(
                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
-                                    }
+                                    },
+                                    modifier = Modifier.alignByBaseline()
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "kg",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 3.dp)
+                                    modifier = Modifier.alignByBaseline()
                                 )
                             }
                         }
@@ -384,9 +406,12 @@ fun DaysScreen(
                                         inputWeight = s
                                     }
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(56.dp),
                                 singleLine = true,
-                                label = { Text("Weight (kg)") },
+                                placeholder = { Text("Weight") },
+                                suffix = { Text(" kg") },
                                 textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.End),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 shape = RoundedCornerShape(18.dp)
@@ -515,10 +540,10 @@ fun DaysScreen(
 
     if (showBulkDialog) {
         BulkAddDialog(
-            isHalfBag = isHalfEntry,
+            settings = year.settings,
             onDismiss = { showBulkDialog = false },
             onAddWeights = { list ->
-                onAddBulkBags(list, isHalfEntry)
+                onAddBulkBags(list)
                 showBulkDialog = false
             }
         )
@@ -558,14 +583,34 @@ fun DaysScreen(
         )
     }
 
-    // Blocking 50 kg separator dialog with 1-tap switch
+    // Blocking max full bag weight dialog
+    pendingMaxExceeded?.let { weightKg ->
+        val wText = ArecaCalculator.formatWeight(weightKg, true)
+        AlertDialog(
+            onDismissRequest = { pendingMaxExceeded = null },
+            title = { Text("Weight above limit") },
+            text = {
+                Text("$wText kg exceeds the maximum allowed bag weight of $maxFullLabel kg. You can adjust this limit in Settings.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = { pendingMaxExceeded = null },
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+
+    // Blocking separator dialog with 1-tap switch
     pendingBagSwitch?.let { (weightKg, suggestedHalf) ->
         val wText = ArecaCalculator.formatWeight(weightKg, true)
         val title = if (suggestedHalf) "Use Half Bag?" else "Use Full Bag?"
         val message = if (suggestedHalf) {
-            "$wText kg is under 50 kg (half a quintal). Change to Half Bag (-$halfTareLabel kg)?"
+            "$wText kg is under $separatorLabel kg. Change to Half Bag (-$halfTareLabel kg)?"
         } else {
-            "$wText kg is 50 kg or more. Change to Full Bag (-$fullTareLabel kg)?"
+            "$wText kg is $separatorLabel kg or more. Change to Full Bag (-$fullTareLabel kg)?"
         }
         val confirmText = if (suggestedHalf) "Change to Half Bag" else "Change to Full Bag"
         AlertDialog(
@@ -648,10 +693,13 @@ private fun EditBagDialog(
     var isHalf by remember { mutableStateOf(bag.isHalfBag) }
     var noteText by remember { mutableStateOf(bag.note) }
     val parsed = weightText.toDoubleOrNull()
+    val separator = ArecaCalculator.getSeparatorKg(year.settings)
+    val maxFull = ArecaCalculator.getMaxFullBagKg(year.settings)
+    val overMax = parsed != null && parsed > maxFull
     val warn = parsed?.let { ArecaCalculator.getBagWarning(it, isHalf, year.settings) }
-    val crossesSeparator = parsed != null && (
-        (!isHalf && parsed < ArecaCalculator.HALF_FULL_SEPARATOR_KG) ||
-            (isHalf && parsed >= ArecaCalculator.HALF_FULL_SEPARATOR_KG)
+    val crossesSeparator = parsed != null && !overMax && (
+        (!isHalf && parsed < separator) ||
+            (isHalf && parsed >= separator)
         )
 
     AlertDialog(
@@ -689,16 +737,16 @@ private fun EditBagDialog(
             if (crossesSeparator && parsed != null) {
                 Button(
                     onClick = {
-                        val nextHalf = parsed < ArecaCalculator.HALF_FULL_SEPARATOR_KG
+                        val nextHalf = parsed < separator
                         onSave(parsed, nextHalf, noteText)
                     }
                 ) {
-                    Text(if (parsed < ArecaCalculator.HALF_FULL_SEPARATOR_KG) "Switch to Half & Save" else "Switch to Full & Save")
+                    Text(if (parsed < separator) "Switch to Half & Save" else "Switch to Full & Save")
                 }
             } else {
                 Button(
-                    onClick = { parsed?.let { if (it > 0.0) onSave(it, isHalf, noteText) } },
-                    enabled = parsed != null && parsed > 0.0
+                    onClick = { parsed?.let { if (it > 0.0 && it <= maxFull) onSave(it, isHalf, noteText) } },
+                    enabled = parsed != null && parsed > 0.0 && !overMax
                 ) {
                     Text("Save")
                 }
@@ -720,20 +768,28 @@ private fun EditBagDialog(
 
 @Composable
 private fun BulkAddDialog(
-    isHalfBag: Boolean,
+    settings: YearSettings,
     onDismiss: () -> Unit,
     onAddWeights: (List<Double>) -> Unit
 ) {
     var text by remember { mutableStateOf("") }
     val parsed = remember(text) { ArecaCalculator.parseBulkWeights(text) }
+    val separator = ArecaCalculator.getSeparatorKg(settings)
+    val maxFull = ArecaCalculator.getMaxFullBagKg(settings)
+    val allowed = remember(parsed, maxFull) { parsed.filter { it <= maxFull } }
+    val fullCount = remember(allowed, separator) { allowed.count { it >= separator } }
+    val halfCount = remember(allowed, separator) { allowed.count { it < separator } }
+    val skippedCount = parsed.size - allowed.size
+    val sepLabel = ArecaCalculator.formatWeight(separator, true)
+    val maxLabel = ArecaCalculator.formatWeight(maxFull, true)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isHalfBag) "Paste Half Bag Weights" else "Paste Full Bag Weights") },
+        title = { Text("Paste Bag Weights") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Separate weights by space, comma, or new line.\nExample: 72 80 89, 73, 76",
+                    text = "Separate weights by space, comma, or new line.\nAutomatically sorts Full (≥ $sepLabel kg) and Half (< $sepLabel kg).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -742,16 +798,22 @@ private fun BulkAddDialog(
                     onValueChange = { text = it },
                     minLines = 3,
                     maxLines = 6,
-                    placeholder = { Text("72, 80, 89...") },
+                    placeholder = { Text("72, 80, 42, 73...") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (parsed.isNotEmpty()) {
+                if (allowed.isNotEmpty()) {
                     Text(
-                        text = "Found ${parsed.size} valid bag${if (parsed.size == 1) "" else "s"}",
+                        text = "Found ${allowed.size} bag${if (allowed.size == 1) "" else "s"} ($fullCount full · $halfCount half)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (skippedCount > 0) {
+                    WarningBanner(
+                        message = "$skippedCount weight${if (skippedCount == 1) "" else "s"} above $maxLabel kg max will be skipped",
+                        isSevere = true
                     )
                 }
             }
@@ -759,9 +821,9 @@ private fun BulkAddDialog(
         confirmButton = {
             Button(
                 onClick = { onAddWeights(parsed) },
-                enabled = parsed.isNotEmpty()
+                enabled = allowed.isNotEmpty()
             ) {
-                Text("Add ${parsed.size} Bags")
+                Text("Add ${allowed.size} Bag${if (allowed.size == 1) "" else "s"}")
             }
         },
         dismissButton = {

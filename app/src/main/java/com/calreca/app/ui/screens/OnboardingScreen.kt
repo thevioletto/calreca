@@ -1,6 +1,7 @@
 package com.calreca.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,19 +11,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -71,18 +82,20 @@ fun OnboardingScreen(
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var yearText by remember(suggestedYear) { mutableStateOf(suggestedYear.toString()) }
+    val minYear = 1970
+    val maxYear = remember { Calendar.getInstance().get(Calendar.YEAR) + 1 }
+    var selectedYear by remember(suggestedYear) { mutableStateOf(suggestedYear.coerceIn(minYear, maxYear)) }
+    var showYearPicker by remember { mutableStateOf(false) }
     var rateText by remember(defaultRate) {
         mutableStateOf(defaultRate?.takeIf { it > 0.0 }?.let { ArecaCalculator.formatInputWeight(it) } ?: "")
     }
     var fullTareText by remember(defaultFullTare) { mutableStateOf(ArecaCalculator.formatInputWeight(defaultFullTare)) }
     var halfTareText by remember(defaultHalfTare) { mutableStateOf(ArecaCalculator.formatInputWeight(defaultHalfTare)) }
 
-    val yearNum = yearText.toIntOrNull()
     val rateNum = rateText.toDoubleOrNull()
     val fullTareNum = fullTareText.toDoubleOrNull() ?: 0.0
     val halfTareNum = halfTareText.toDoubleOrNull() ?: 0.0
-    val canStart = yearNum != null && yearNum in 1990..2100 && rateNum != null && rateNum > 0.0
+    val canStart = rateNum != null && rateNum > 0.0
 
     Column(
         modifier = modifier
@@ -160,14 +173,44 @@ fun OnboardingScreen(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
-                        value = yearText,
-                        onValueChange = { if (it.length <= 4) yearText = it.filter { c -> c.isDigit() } },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FilledTonalIconButton(
+                            onClick = { if (selectedYear > minYear) selectedYear-- },
+                            enabled = selectedYear > minYear,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Previous year")
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showYearPicker = true },
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = selectedYear.toString(),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = { if (selectedYear < maxYear) selectedYear++ },
+                            enabled = selectedYear < maxYear,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Next year")
+                        }
+                    }
                 }
             }
 
@@ -259,8 +302,8 @@ fun OnboardingScreen(
 
         Button(
             onClick = {
-                if (yearNum != null && rateNum != null && rateNum > 0.0) {
-                    onStartFirstYear(yearNum, "", "", rateNum, fullTareNum, halfTareNum)
+                if (rateNum != null && rateNum > 0.0) {
+                    onStartFirstYear(selectedYear, "", "", rateNum, fullTareNum, halfTareNum)
                 }
             },
             enabled = canStart,
@@ -276,5 +319,61 @@ fun OnboardingScreen(
                 fontWeight = FontWeight.Bold
             )
         }
+    }
+
+    if (showYearPicker) {
+        val years = remember(minYear, maxYear) { (maxYear downTo minYear).toList() }
+        val selectedIndex = remember(selectedYear, years) { years.indexOf(selectedYear).coerceAtLeast(0) }
+        val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = selectedIndex)
+        AlertDialog(
+            onDismissRequest = { showYearPicker = false },
+            title = { Text("Select Harvest Year") },
+            text = {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    state = gridState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(years) { y ->
+                        val isSelected = y == selectedYear
+                        Surface(
+                            modifier = Modifier
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    selectedYear = y
+                                    showYearPicker = false
+                                },
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = y.toString(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showYearPicker = false }) { Text("Close") }
+            }
+        )
     }
 }

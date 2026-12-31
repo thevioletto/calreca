@@ -21,6 +21,8 @@ data class HarvestYearEntity(
     val fullBagMaxWarnKg: Double,
     val halfBagMinWarnKg: Double,
     val halfBagMaxWarnKg: Double,
+    val halfFullSeparatorKg: Double,
+    val maxFullBagWeightKg: Double,
     val updatedAt: Long
 )
 

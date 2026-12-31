@@ -69,6 +69,15 @@ data class YearCalculation(
 object ArecaCalculator {
 
     private val indianLocale = Locale.forLanguageTag("en-IN")
+    private val indianSymbols = DecimalFormatSymbols(indianLocale)
+    private val rupeeWholeFormat = ThreadLocal.withInitial { DecimalFormat("₹ #,##,##0", indianSymbols) }
+    private val rupeeExactFormat = ThreadLocal.withInitial { DecimalFormat("₹ #,##,##0.00", indianSymbols) }
+    private val weightTrimFormat = ThreadLocal.withInitial { DecimalFormat("#,##,##0.##", indianSymbols) }
+    private val weightExactFormat = ThreadLocal.withInitial { DecimalFormat("#,##,##0.00", indianSymbols) }
+    private val quintalFormat = ThreadLocal.withInitial { DecimalFormat("#,##,##0.00", indianSymbols) }
+    private val dayLabelFormat = ThreadLocal.withInitial {
+        java.text.SimpleDateFormat("dd MMM", Locale.getDefault())
+    }
 
     fun round2(value: Double): Double =
         BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
@@ -296,23 +305,33 @@ object ArecaCalculator {
             }
     }
 
-    fun formatRupees(amount: Double, wholeRupee: Boolean = false): String {
-        val pattern = if (wholeRupee) "₹ #,##,##0" else "₹ #,##,##0.00"
-        val symbols = DecimalFormatSymbols(indianLocale)
-        return DecimalFormat(pattern, symbols).format(amount)
-    }
+    fun formatRupees(amount: Double, wholeRupee: Boolean = false): String =
+        (if (wholeRupee) rupeeWholeFormat.get() else rupeeExactFormat.get())!!.format(amount)
 
-    fun formatWeight(kg: Double, trimTrailingZero: Boolean = false): String {
-        val pattern = if (trimTrailingZero) "#,##,##0.##" else "#,##,##0.00"
-        return DecimalFormat(pattern, DecimalFormatSymbols(indianLocale)).format(kg)
-    }
+    fun formatWeight(kg: Double, trimTrailingZero: Boolean = false): String =
+        (if (trimTrailingZero) weightTrimFormat.get() else weightExactFormat.get())!!.format(kg)
 
     /** Plain ungrouped numeric string for editable text fields. */
     fun formatInputWeight(kg: Double): String =
         BigDecimal.valueOf(kg).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
     fun formatQuintal(quintal: Double): String =
-        DecimalFormat("#,##,##0.00", DecimalFormatSymbols(indianLocale)).format(quintal)
+        quintalFormat.get()!!.format(quintal)
+
+    fun formatCurrentDateLabel(
+        existingLabels: List<String> = emptyList(),
+        timestampMillis: Long = System.currentTimeMillis()
+    ): String {
+        val base = dayLabelFormat.get()!!.format(java.util.Date(timestampMillis))
+        if (existingLabels.none { it.equals(base, ignoreCase = true) }) {
+            return base
+        }
+        var suffix = 2
+        while (existingLabels.any { it.equals("$base ($suffix)", ignoreCase = true) }) {
+            suffix++
+        }
+        return "$base ($suffix)"
+    }
 
     fun buildShareSummary(year: HarvestYear, calc: YearCalculation): String {
         val whole = year.settings.roundToWholeRupee

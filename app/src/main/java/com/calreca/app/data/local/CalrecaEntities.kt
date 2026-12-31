@@ -85,5 +85,6 @@ data class AppPreferencesEntity(
     val themeMode: String,
     val useDynamicColor: Boolean,
     val hapticFeedback: Boolean,
-    val useBuiltInKeypad: Boolean
+    val useBuiltInKeypad: Boolean,
+    val useExpressiveNav: Boolean
 )

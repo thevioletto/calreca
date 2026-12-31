@@ -27,6 +27,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -190,6 +193,63 @@ fun <T> AnimatedBubbleNavigationBar(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Standard fixed Material 3 bottom NavigationBar — default for older devices
+ * and familiar, predictable navigation.
+ */
+@Composable
+fun <T> FixedBottomNavigationBar(
+    items: List<BubbleNavItem<T>>,
+    selectedRoute: T,
+    onSelect: (T) -> Unit,
+    hapticEnabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    NavigationBar(
+        modifier = modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        tonalElevation = 3.dp
+    ) {
+        items.forEach { item ->
+            val isSelected = item.route == selectedRoute
+            NavigationBarItem(
+                selected = isSelected,
+                onClick = {
+                    if (!isSelected) {
+                        if (hapticEnabled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onSelect(item.route)
+                    }
+                },
+                icon = {
+                    Icon(
+                        painter = painterResource(if (isSelected) item.selectedIconRes else item.iconRes),
+                        contentDescription = item.label,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                label = {
+                    Text(
+                        text = item.label,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
         }
     }
 }

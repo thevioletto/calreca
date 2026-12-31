@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BagEntryEntity::class,
         AppPreferencesEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class CalrecaDatabase : RoomDatabase() {
@@ -31,6 +31,12 @@ abstract class CalrecaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_preferences ADD COLUMN useExpressiveNav INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): CalrecaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -38,7 +44,7 @@ abstract class CalrecaDatabase : RoomDatabase() {
                     CalrecaDatabase::class.java,
                     "calreca.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

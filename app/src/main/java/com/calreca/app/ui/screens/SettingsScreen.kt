@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -18,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,11 +94,13 @@ fun SettingsScreen(
     onExportCurrentYear: () -> Unit,
     onImportBackup: () -> Unit,
     onUpdateYearSettings: ((YearSettings) -> YearSettings) -> Unit,
+    onUpdateSeparatorAndReclassify: (Double) -> Unit,
     onSetTextScale: (TextScaleOption) -> Unit,
     onSetThemeMode: (ThemeModeOption) -> Unit,
     onSetUseDynamicColor: (Boolean) -> Unit,
     onSetHapticFeedback: (Boolean) -> Unit,
     onSetUseBuiltInKeypad: (Boolean) -> Unit,
+    onSetUseExpressiveNav: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val s = year.settings
@@ -112,15 +119,21 @@ fun SettingsScreen(
         onDispose { if (open) setBlur(false) }
     }
 
-    fun requestRecalc(message: String, newSettings: YearSettings, onApplied: () -> Unit = {}) {
+    fun requestRecalc(
+        message: String,
+        newSettings: YearSettings,
+        previewYear: HarvestYear = year.copy(settings = newSettings),
+        applyAction: () -> Unit = { onUpdateYearSettings { newSettings } },
+        onApplied: () -> Unit = {}
+    ) {
         val before = calculation.grandFinalPrice
-        val preview = ArecaCalculator.calculateYear(year.copy(settings = newSettings)).grandFinalPrice
+        val preview = ArecaCalculator.calculateYear(previewYear).grandFinalPrice
         recalcDialog = RecalcDialogState.Confirm(
             message = message,
             beforeTotal = before,
             afterTotal = preview,
             applyChange = {
-                onUpdateYearSettings { newSettings }
+                applyAction()
                 onApplied()
             }
         )
@@ -152,14 +165,21 @@ fun SettingsScreen(
         }
     }
 
-    LazyColumn(
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .statusBarsPadding()
     ) {
-        item {
+        // Pinned header (matches all screens)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 text = "Settings",
                 style = MaterialTheme.typography.headlineMedium,
@@ -167,6 +187,12 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomInset + 104.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
 
         item {
             val uriHandler = LocalUriHandler.current
@@ -303,25 +329,45 @@ fun SettingsScreen(
                 GroupLabel("Year Rules (${year.year})")
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     // 1. Rate per quintal
+                    val pendingRate = rateText.toDoubleOrNull()
+                    val rateDirty = pendingRate != null && pendingRate > 0.0 &&
+                        kotlin.math.abs(pendingRate - s.ratePerQuintal) > 0.001
                     SegmentCard(shape = expressiveSegmentShape(0, 7)) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Rate per quintal", style = MaterialTheme.typography.titleSmall)
-                            OutlinedTextField(
-                                value = rateText,
-                                onValueChange = { v ->
-                                    if (v.isEmpty() || v.matches(Regex("^\\d{0,7}(\\.\\d{0,2})?$"))) {
-                                        rateText = v
-                                        v.toDoubleOrNull()?.let { rate ->
-                                            onUpdateYearSettings { it.copy(ratePerQuintal = rate) }
-                                        }
-                                    }
-                                },
-                                prefix = { Text("₹ ") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp)
-                            )
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = rateText,
+                                    onValueChange = { v ->
+                                        if (v.isEmpty() || v.matches(Regex("^\\d{0,7}(\\.\\d{0,2})?$"))) {
+                                            rateText = v
+                                        }
+                                    },
+                                    prefix = { Text("₹ ") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                if (rateDirty) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            requestRecalc(
+                                                message = "This will change the rate to ${ArecaCalculator.formatRupees(pendingRate, s.roundToWholeRupee)} per quintal and recalculate every day in ${year.displayTitle}.",
+                                                newSettings = s.copy(ratePerQuintal = pendingRate),
+                                                onApplied = { rateText = ArecaCalculator.formatInputWeight(pendingRate) }
+                                            )
+                                        },
+                                        shapes = ButtonDefaults.shapes()
+                                    ) {
+                                        Text("Apply")
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -356,11 +402,10 @@ fun SettingsScreen(
                                 if (fullDirty) {
                                     FilledTonalButton(
                                         onClick = {
-                                            val nextKg = pendingFullKg ?: return@FilledTonalButton
                                             requestRecalc(
-                                                message = "This will change full bag empty weight to ${ArecaCalculator.formatWeight(nextKg, true)} kg and recalculate every day in ${year.displayTitle}.",
-                                                newSettings = s.copy(fullBagTareKg = nextKg),
-                                                onApplied = { fullTareText = ArecaCalculator.formatInputWeight(nextKg) }
+                                                message = "This will change full bag empty weight to ${ArecaCalculator.formatWeight(pendingFullKg, true)} kg and recalculate every day in ${year.displayTitle}.",
+                                                newSettings = s.copy(fullBagTareKg = pendingFullKg),
+                                                onApplied = { fullTareText = ArecaCalculator.formatInputWeight(pendingFullKg) }
                                             )
                                         },
                                         shapes = ButtonDefaults.shapes()
@@ -415,11 +460,10 @@ fun SettingsScreen(
                                 if (halfDirty) {
                                     FilledTonalButton(
                                         onClick = {
-                                            val nextKg = pendingHalfKg ?: return@FilledTonalButton
                                             requestRecalc(
-                                                message = "This will change half bag empty weight to ${ArecaCalculator.formatWeight(nextKg, true)} kg and recalculate every day in ${year.displayTitle}.",
-                                                newSettings = s.copy(halfBagTareKg = nextKg),
-                                                onApplied = { halfTareText = ArecaCalculator.formatInputWeight(nextKg) }
+                                                message = "This will change half bag empty weight to ${ArecaCalculator.formatWeight(pendingHalfKg, true)} kg and recalculate every day in ${year.displayTitle}.",
+                                                newSettings = s.copy(halfBagTareKg = pendingHalfKg),
+                                                onApplied = { halfTareText = ArecaCalculator.formatInputWeight(pendingHalfKg) }
                                             )
                                         },
                                         shapes = ButtonDefaults.shapes()
@@ -507,9 +551,24 @@ fun SettingsScreen(
                                 if (sepDirty) {
                                     FilledTonalButton(
                                         onClick = {
-                                            val nextKg = pendingSepKg ?: return@FilledTonalButton
-                                            onUpdateYearSettings { it.copy(halfFullSeparatorKg = nextKg) }
-                                            separatorText = ArecaCalculator.formatInputWeight(nextKg)
+                                            val reclassifiedYear = year.copy(
+                                                settings = s.copy(halfFullSeparatorKg = pendingSepKg),
+                                                days = year.days.map { d ->
+                                                    d.copy(
+                                                        bags = d.bags.map { b ->
+                                                            b.copy(isHalfBag = b.weightKg < pendingSepKg)
+                                                        }
+                                                    )
+                                                }
+                                            )
+                                            val nextSepLabel = ArecaCalculator.formatWeight(pendingSepKg, true)
+                                            requestRecalc(
+                                                message = "This will change the separator to $nextSepLabel kg, re-sort every existing bag into Full (≥ $nextSepLabel kg) or Half (< $nextSepLabel kg), and recalculate ${year.displayTitle}.",
+                                                newSettings = s.copy(halfFullSeparatorKg = pendingSepKg),
+                                                previewYear = reclassifiedYear,
+                                                applyAction = { onUpdateSeparatorAndReclassify(pendingSepKg) },
+                                                onApplied = { separatorText = ArecaCalculator.formatInputWeight(pendingSepKg) }
+                                            )
                                         },
                                         shapes = ButtonDefaults.shapes()
                                     ) {
@@ -557,9 +616,16 @@ fun SettingsScreen(
                                 if (maxDirty) {
                                     FilledTonalButton(
                                         onClick = {
-                                            val nextKg = pendingMaxKg ?: return@FilledTonalButton
-                                            onUpdateYearSettings { it.copy(maxFullBagWeightKg = nextKg) }
-                                            maxFullText = ArecaCalculator.formatInputWeight(nextKg)
+                                            val overCount = year.days.sumOf { d -> d.bags.count { it.weightKg > pendingMaxKg } }
+                                            val nextMaxLabel = ArecaCalculator.formatWeight(pendingMaxKg, true)
+                                            val extraNote = if (overCount > 0) {
+                                                " $overCount existing bag${if (overCount == 1) "" else "s"} exceed this limit and will be flagged."
+                                            } else ""
+                                            requestRecalc(
+                                                message = "This will change the max full bag weight to $nextMaxLabel kg for ${year.displayTitle}.$extraNote",
+                                                newSettings = s.copy(maxFullBagWeightKg = pendingMaxKg),
+                                                onApplied = { maxFullText = ArecaCalculator.formatInputWeight(pendingMaxKg) }
+                                            )
                                         },
                                         shapes = ButtonDefaults.shapes()
                                     ) {
@@ -573,14 +639,25 @@ fun SettingsScreen(
                     // 7. Round to whole rupee
                     SegmentCard(
                         shape = expressiveSegmentShape(6, 7),
-                        onClick = { onUpdateYearSettings { it.copy(roundToWholeRupee = !it.roundToWholeRupee) } }
+                        onClick = {
+                            val target = !s.roundToWholeRupee
+                            val action = if (target) "round totals to whole rupees" else "show paise in totals"
+                            requestRecalc(
+                                message = "This will $action and recalculate every day in ${year.displayTitle}.",
+                                newSettings = s.copy(roundToWholeRupee = target)
+                            )
+                        }
                     ) {
                         ToggleRowContent(
                             title = "Round to whole rupee",
                             subtitle = "Hide paise for simpler totals",
                             checked = s.roundToWholeRupee,
-                            onCheckedChange = { checked ->
-                                onUpdateYearSettings { it.copy(roundToWholeRupee = checked) }
+                            onCheckedChange = { target ->
+                                val action = if (target) "round totals to whole rupees" else "show paise in totals"
+                                requestRecalc(
+                                    message = "This will $action and recalculate every day in ${year.displayTitle}.",
+                                    newSettings = s.copy(roundToWholeRupee = target)
+                                )
                             }
                         )
                     }
@@ -593,7 +670,7 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GroupLabel("Display & Comfort")
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    SegmentCard(shape = expressiveSegmentShape(0, 5)) {
+                    SegmentCard(shape = expressiveSegmentShape(0, 6)) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Theme", style = MaterialTheme.typography.titleSmall)
                             ExpressiveConnectedToggleGroup(
@@ -606,7 +683,7 @@ fun SettingsScreen(
                     }
 
                     SegmentCard(
-                        shape = expressiveSegmentShape(1, 5),
+                        shape = expressiveSegmentShape(1, 6),
                         onClick = { onSetUseDynamicColor(!preferences.useDynamicColor) }
                     ) {
                         ToggleRowContent(
@@ -617,7 +694,7 @@ fun SettingsScreen(
                         )
                     }
 
-                    SegmentCard(shape = expressiveSegmentShape(2, 5)) {
+                    SegmentCard(shape = expressiveSegmentShape(2, 6)) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Text size", style = MaterialTheme.typography.titleSmall)
                             ExpressiveConnectedToggleGroup(
@@ -636,7 +713,19 @@ fun SettingsScreen(
                     }
 
                     SegmentCard(
-                        shape = expressiveSegmentShape(3, 5),
+                        shape = expressiveSegmentShape(3, 6),
+                        onClick = { onSetUseExpressiveNav(!preferences.useExpressiveNav) }
+                    ) {
+                        ToggleRowContent(
+                            title = "Expressive navigation",
+                            subtitle = "Floating bubble bar instead of fixed bar",
+                            checked = preferences.useExpressiveNav,
+                            onCheckedChange = onSetUseExpressiveNav
+                        )
+                    }
+
+                    SegmentCard(
+                        shape = expressiveSegmentShape(4, 6),
                         onClick = { onSetUseBuiltInKeypad(!preferences.useBuiltInKeypad) }
                     ) {
                         ToggleRowContent(
@@ -648,7 +737,7 @@ fun SettingsScreen(
                     }
 
                     SegmentCard(
-                        shape = expressiveSegmentShape(4, 5),
+                        shape = expressiveSegmentShape(5, 6),
                         onClick = { onSetHapticFeedback(!preferences.hapticFeedback) }
                     ) {
                         ToggleRowContent(
@@ -699,6 +788,7 @@ fun SettingsScreen(
                 }
             }
         }
+        }
     }
 
     recalcDialog?.let { dialog ->
@@ -706,6 +796,7 @@ fun SettingsScreen(
         when (dialog) {
             is RecalcDialogState.Confirm -> AlertDialog(
                 onDismissRequest = { recalcDialog = null },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 title = { Text("Recalculate all totals?") },
                 text = { Text(dialog.message) },
                 confirmButton = {
@@ -730,6 +821,7 @@ fun SettingsScreen(
 
             RecalcDialogState.Calculating -> AlertDialog(
                 onDismissRequest = {},
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 title = { Text("Recalculating…") },
                 text = {
                     Column(
@@ -754,6 +846,7 @@ fun SettingsScreen(
                 val diffText = "$diffPrefix${ArecaCalculator.formatRupees(kotlin.math.abs(diff), whole)}"
                 AlertDialog(
                     onDismissRequest = { recalcDialog = null },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                     title = { Text("Totals updated") },
                     text = {
                         Column(
@@ -778,11 +871,11 @@ fun SettingsScreen(
                                 )
                             }
 
-                            Text(
-                                text = "↓",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.primary
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDownward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
                             )
 
                             Column(
@@ -843,6 +936,7 @@ private fun GroupLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(horizontal = 4.dp)
     )
@@ -887,8 +981,8 @@ private fun ToggleRowContent(
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
             )
             Text(
                 text = subtitle,
@@ -913,8 +1007,8 @@ private fun ActionRowContent(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
             )
             Text(
                 text = subtitle,

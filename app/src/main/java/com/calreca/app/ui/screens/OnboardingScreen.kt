@@ -327,6 +327,7 @@ fun OnboardingScreen(
         val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = selectedIndex)
         AlertDialog(
             onDismissRequest = { showYearPicker = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text("Select Harvest Year") },
             text = {
                 LazyVerticalGrid(
